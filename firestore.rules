@@ -891,6 +891,8 @@ service cloud.firestore {
 
     function validBookedSlotCancellationUpdate(slotId, data) {
       let appointmentPath = /databases/$(database)/documents/appointments/$(data.lastAppointmentId);
+      let apptBefore = get(appointmentPath).data;
+      let apptAfter = getAfter(appointmentPath).data;
       let oldCount = resource.data.get('bookedCount', 1);
       let oldNext = resource.data.get('nextQueueNumber', oldCount + 1);
       return data.diff(resource.data).affectedKeys().hasOnly([
@@ -911,12 +913,20 @@ service cloud.firestore {
         && data.lastAppointmentId is string
         && exists(appointmentPath)
         && existsAfter(appointmentPath)
-        && get(appointmentPath).data.slotId == slotId
-        && getAfter(appointmentPath).data.slotId == slotId
-        && getAfter(appointmentPath).data.status in ['Đã hủy', 'Từ chối']
+        && apptBefore.slotId == slotId
+        && apptAfter.slotId == slotId
+        && apptBefore.get('status', '') in [
+          'Chờ xác nhận',
+          'Đã xác nhận',
+          'Đã đến',
+          'Đang khám',
+          'Đã khám',
+          'Vắng mặt'
+        ]
+        && apptAfter.get('status', '') in ['Đã hủy', 'Từ chối']
         && (
           isAdmin()
-          || appointmentOwnedByCaller(get(appointmentPath).data)
+          || appointmentOwnedByCaller(apptBefore)
         );
     }
 
