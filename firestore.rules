@@ -304,7 +304,9 @@ service cloud.firestore {
         && (promotion.usageLimit == 0 || promotion.usedCount < promotion.usageLimit);
     }
 
-    function validPromotionUsageUpdate(data) {
+    function validPromotionUsageUpdate(promotionId, data) {
+      let appointmentPath = /databases/$(database)/documents/appointments/$(data.lastAppointmentId);
+      let appointmentAfter = getAfter(appointmentPath).data;
       return signedIn()
         && data.diff(resource.data).affectedKeys().hasOnly([
           'usedCount', 'lastAppointmentId', 'updatedAt'
@@ -315,7 +317,11 @@ service cloud.firestore {
         && data.lastAppointmentId != resource.data.lastAppointmentId
         && data.updatedAt is timestamp
         && resource.data.isActive == true
-        && (resource.data.usageLimit == 0 || resource.data.usedCount < resource.data.usageLimit);
+        && (resource.data.usageLimit == 0 || resource.data.usedCount < resource.data.usageLimit)
+        && !exists(appointmentPath)
+        && existsAfter(appointmentPath)
+        && appointmentOwnedByCaller(appointmentAfter)
+        && appointmentAfter.get('promotionId', '') == promotionId;
     }
 
     function validExistingPromotionSnapshot(appointmentId, data) {
@@ -1094,7 +1100,7 @@ service cloud.firestore {
           && validPromotionDocument(promotionId, request.resource.data)
         ) || (
           signedIn()
-          && validPromotionUsageUpdate(request.resource.data)
+          && validPromotionUsageUpdate(promotionId, request.resource.data)
         );
 
       allow delete: if isAdmin()

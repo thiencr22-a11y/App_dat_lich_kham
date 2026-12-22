@@ -336,3 +336,252 @@ test('Bug 1 (valid): admin rejects active appointment and decrements bookedCount
     }),
   );
 });
+
+// =========================================================================
+// 2. validPromotionUsageUpdate — require newly created matching appointment
+// =========================================================================
+
+test('Bug 2 (blocked): signed-in user cannot increment promotion usedCount without creating a real appointment', async () => {
+  const patientDb = env.authenticatedContext(PATIENT_UID).firestore();
+  await assertFails(
+    updateDoc(doc(patientDb, 'promotions', PROMO_ID), {
+      usedCount: 1,
+      lastAppointmentId: 'fake-nonexistent-appointment-id',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+});
+
+test('Bug 2 (valid): patient books appointment with promotion and increments usedCount atomically', async () => {
+  const patientDb = env.authenticatedContext(PATIENT_UID).firestore();
+  const apptId = 'sec-appt-promo-personal';
+  const promoRef = doc(patientDb, 'promotions', PROMO_ID);
+  const redemptionRef = doc(patientDb, 'promotions', PROMO_ID, 'redemptions', PATIENT_UID);
+  const slotRef = doc(patientDb, 'booked_slots', SLOT_ID);
+  const apptRef = doc(patientDb, 'appointments', apptId);
+
+  await assertSucceeds(
+    runTransaction(patientDb, async (tx) => {
+      await tx.get(doc(patientDb, 'exam_packages', PACKAGE_ID));
+      await tx.get(promoRef);
+      await tx.get(redemptionRef);
+      await tx.get(doc(patientDb, 'doctor_schedules', SCHEDULE_ID));
+      await tx.get(doc(patientDb, 'doctors', DOCTOR_ID));
+      await tx.get(slotRef);
+
+      tx.update(promoRef, {
+        usedCount: 1,
+        lastAppointmentId: apptId,
+        updatedAt: serverTimestamp(),
+      });
+      tx.set(
+        redemptionRef,
+        {
+          patientId: PATIENT_UID,
+          usedCount: 1,
+          lastAppointmentId: apptId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
+      tx.set(slotRef, {
+        capacity: 5,
+        bookedCount: 1,
+        nextQueueNumber: 2,
+        status: 'booked',
+        lastAppointmentId: apptId,
+        lastAction: 'book',
+        updatedAt: serverTimestamp(),
+        doctorId: DOCTOR_ID,
+        doctorName: 'BS Bảo Mật',
+        specialtyId: SPECIALTY_ID,
+        specialty: 'Khoa Nội',
+        dateKey: FUTURE.dateKey,
+        date: FUTURE.date,
+        time: SLOT_TIME,
+        appointmentId: apptId,
+        createdAt: serverTimestamp(),
+      });
+      tx.set(apptRef, {
+        appointmentId: apptId,
+        patientId: PATIENT_UID,
+        patientName: 'Patient 1',
+        phone: '0900000000',
+        patientProfileId: 'self',
+        patientRelationship: 'Bản thân',
+        examPackageId: PACKAGE_ID,
+        examPackageName: 'Gói khám tiêu chuẩn',
+        examPackagePrice: 500000,
+        examPackageDurationMinutes: 30,
+        examPackageIncludes: [],
+        promotionId: PROMO_ID,
+        promotionCode: PROMO_ID,
+        promotionName: 'Ưu đãi 10%',
+        promotionDiscountType: 'percent',
+        promotionDiscountValue: 10,
+        promotionDiscountAmount: 50000,
+        promotionOriginalAmount: 500000,
+        promotionFinalAmount: 450000,
+        specialty: 'Khoa Nội',
+        specialtyId: SPECIALTY_ID,
+        doctor: 'BS Bảo Mật',
+        doctorId: DOCTOR_ID,
+        date: FUTURE.date,
+        dateKey: FUTURE.dateKey,
+        time: SLOT_TIME,
+        note: '',
+        scheduleId: SCHEDULE_ID,
+        slotId: SLOT_ID,
+        queueNumber: 1,
+        slotCapacity: 5,
+        status: 'Chờ xác nhận',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }),
+  );
+});
+
+test('Bug 2 (valid): enterprise booking books employee with promotion and increments usedCount atomically', async () => {
+  const now = Timestamp.now();
+  const bookingId = 'sec-ent-booking-1';
+  const employeeId = 'sec-ent-emp-1';
+  const apptId = `enterprise_${bookingId}_${employeeId}`;
+
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await Promise.all([
+      setDoc(doc(db, 'enterprise_bookings', bookingId), {
+        companyName: 'Công ty Test',
+        taxCode: '0123456789',
+        address: 'HCM',
+        contactName: 'Patient 1',
+        contactPhone: '0900000000',
+        contactEmail: '',
+        note: '',
+        ownerId: PATIENT_UID,
+        employeeCount: 1,
+        createdAt: now,
+      }),
+      setDoc(doc(db, 'enterprise_bookings', bookingId, 'employees', employeeId), {
+        fullName: 'Nhân viên A',
+        phone: '0901111111',
+        employeeCode: 'NV01',
+        specialtyId: SPECIALTY_ID,
+        specialty: 'Khoa Nội',
+        packageId: PACKAGE_ID,
+        packageName: 'Gói khám tiêu chuẩn',
+        promotionId: PROMO_ID,
+        promotionCode: PROMO_ID,
+        dateKey: FUTURE.dateKey,
+        date: FUTURE.date,
+        time: SLOT_TIME,
+        status: 'pending',
+      }),
+    ]);
+  });
+
+  const patientDb = env.authenticatedContext(PATIENT_UID).firestore();
+  const promoRef = doc(patientDb, 'promotions', PROMO_ID);
+  const redemptionRef = doc(patientDb, 'promotions', PROMO_ID, 'redemptions', PATIENT_UID);
+  const slotRef = doc(patientDb, 'booked_slots', SLOT_ID);
+  const apptRef = doc(patientDb, 'appointments', apptId);
+  const empRef = doc(patientDb, 'enterprise_bookings', bookingId, 'employees', employeeId);
+
+  await assertSucceeds(
+    runTransaction(patientDb, async (tx) => {
+      await tx.get(doc(patientDb, 'enterprise_bookings', bookingId));
+      await tx.get(empRef);
+      await tx.get(doc(patientDb, 'exam_packages', PACKAGE_ID));
+      await tx.get(promoRef);
+      await tx.get(redemptionRef);
+      await tx.get(doc(patientDb, 'doctor_schedules', SCHEDULE_ID));
+      await tx.get(doc(patientDb, 'doctors', DOCTOR_ID));
+      await tx.get(slotRef);
+
+      tx.update(promoRef, {
+        usedCount: 1,
+        lastAppointmentId: apptId,
+        updatedAt: serverTimestamp(),
+      });
+      tx.set(
+        redemptionRef,
+        {
+          patientId: PATIENT_UID,
+          usedCount: 1,
+          lastAppointmentId: apptId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
+      tx.set(slotRef, {
+        capacity: 5,
+        bookedCount: 1,
+        nextQueueNumber: 2,
+        status: 'booked',
+        lastAppointmentId: apptId,
+        lastAction: 'book',
+        updatedAt: serverTimestamp(),
+        doctorId: DOCTOR_ID,
+        doctorName: 'BS Bảo Mật',
+        specialtyId: SPECIALTY_ID,
+        specialty: 'Khoa Nội',
+        dateKey: FUTURE.dateKey,
+        date: FUTURE.date,
+        time: SLOT_TIME,
+        appointmentId: apptId,
+        createdAt: serverTimestamp(),
+      });
+      tx.set(apptRef, {
+        appointmentId: apptId,
+        patientId: apptId,
+        patientName: 'Nhân viên A',
+        phone: '0901111111',
+        patientProfileId: apptId,
+        patientRelationship: 'Nhân viên doanh nghiệp',
+        bookingType: 'enterprise',
+        enterpriseBookingId: bookingId,
+        enterpriseEmployeeId: employeeId,
+        enterpriseCompanyName: 'Công ty Test',
+        bookedBy: PATIENT_UID,
+        examPackageId: PACKAGE_ID,
+        examPackageName: 'Gói khám tiêu chuẩn',
+        examPackagePrice: 500000,
+        examPackageDurationMinutes: 30,
+        examPackageIncludes: [],
+        promotionId: PROMO_ID,
+        promotionCode: PROMO_ID,
+        promotionName: 'Ưu đãi 10%',
+        promotionDiscountType: 'percent',
+        promotionDiscountValue: 10,
+        promotionDiscountAmount: 50000,
+        promotionOriginalAmount: 500000,
+        promotionFinalAmount: 450000,
+        specialty: 'Khoa Nội',
+        specialtyId: SPECIALTY_ID,
+        doctor: 'BS Bảo Mật',
+        doctorId: DOCTOR_ID,
+        date: FUTURE.date,
+        dateKey: FUTURE.dateKey,
+        time: SLOT_TIME,
+        note: '',
+        scheduleId: SCHEDULE_ID,
+        slotId: SLOT_ID,
+        queueNumber: 1,
+        slotCapacity: 5,
+        status: 'Chờ xác nhận',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      tx.update(empRef, {
+        status: 'booked',
+        appointmentId: apptId,
+        doctorName: 'BS Bảo Mật',
+        queueNumber: 1,
+        appointmentStatus: 'Chờ xác nhận',
+      });
+    }),
+  );
+});
