@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Isolated Firestore Security Rules tests for the clinic booking app.",
   "scripts": {
-    "test": "node --test firestore.rules.test.mjs"
+    "test": "node --test firestore.rules.test.mjs",
+    "test:rules": "node --test --test-concurrency=1 security.fixes.test.mjs promotion.booking.test.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
