@@ -55,4 +55,4 @@ jobs:
         run: npm ci
 
       - name: Run Firestore Rules tests on Emulator
-        run: npx --yes firebase-tools emulators:exec --project app-dat-lich-phong-kham --only firestore "npm --prefix rules-tests run test:rules"
+        run: npx --yes firebase-tools emulators:exec --project demo-app-dat-lich-phong-kham --only firestore "npm --prefix rules-tests run test:rules"

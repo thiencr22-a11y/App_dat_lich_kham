@@ -19,7 +19,7 @@ import {
 } from 'firebase/firestore';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PROJECT_ID = 'app-dat-lich-phong-kham';
+const PROJECT_ID = process.env.GCLOUD_PROJECT || 'demo-app-dat-lich-phong-kham';
 const EMULATOR_HOST = '127.0.0.1';
 const EMULATOR_PORT = 8080;
 

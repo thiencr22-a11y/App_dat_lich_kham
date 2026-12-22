@@ -28,7 +28,7 @@ let env;
 
 before(async () => {
   env = await initializeTestEnvironment({
-    projectId: 'app-dat-lich-phong-kham',
+    projectId: process.env.GCLOUD_PROJECT || 'demo-app-dat-lich-phong-kham',
     firestore: {
       host: '127.0.0.1',
       port: 8080,
