@@ -387,6 +387,17 @@ service cloud.firestore {
         && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
     }
 
+    // Compare appointment dateKey (YYYY-MM-DD) + time (HH:MM) in Vietnam time
+    // (UTC+7) against request.time so appointments cannot be booked in the past.
+    function appointmentNotInPastVn(dateKey, time) {
+      let slotVnAsUtc = timestamp.date(
+        int(dateKey[0:4]),
+        int(dateKey[5:7]),
+        int(dateKey[8:10])
+      ) + duration.value(int(time[0:2]) * 60 + int(time[3:5]), 'm');
+      return slotVnAsUtc > request.time + duration.value(7, 'h');
+    }
+
         function validEnterpriseBookingCreate(data) {
           return data.keys().hasAll([
               'companyName',
@@ -795,6 +806,7 @@ service cloud.firestore {
             && data.slotId == data.scheduleId + '_' + data.time
             && validDateKey(data.dateKey)
             && validTime(data.time)
+            && appointmentNotInPastVn(data.dateKey, data.time)
             && data.queueNumber is int
             && data.queueNumber >= 1
             && data.slotCapacity >= 1

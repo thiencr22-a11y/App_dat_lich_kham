@@ -18,8 +18,9 @@ import {
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const patientId = 'promo-rules-patient';
-const dateKey = '2026-12-18';
-const date = '18/12/2026';
+const tomorrowVn = new Date(Date.now() + 7 * 60 * 60 * 1000 + 86400000);
+const dateKey = `${tomorrowVn.getUTCFullYear()}-${String(tomorrowVn.getUTCMonth() + 1).padStart(2, '0')}-${String(tomorrowVn.getUTCDate()).padStart(2, '0')}`;
+const date = `${String(tomorrowVn.getUTCDate()).padStart(2, '0')}/${String(tomorrowVn.getUTCMonth() + 1).padStart(2, '0')}/${tomorrowVn.getUTCFullYear()}`;
 const time = '14:00';
 const specialtyId = 'promo-rules-specialty';
 const doctorIds = ['promo-rules-doctor-a', 'promo-rules-doctor-b'];

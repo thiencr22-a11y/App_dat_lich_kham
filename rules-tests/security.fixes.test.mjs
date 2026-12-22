@@ -585,3 +585,149 @@ test('Bug 2 (valid): enterprise booking books employee with promotion and increm
     }),
   );
 });
+
+// =========================================================================
+// 3. Block booking appointments in the past (Vietnam time UTC+7)
+// =========================================================================
+
+test('Bug 3 (blocked): patient cannot book an appointment in the past (VN UTC+7)', async () => {
+  const past = vnDateParts(-1);
+  const pastTime = '09:00';
+  const pastScheduleId = `${DOCTOR_ID}_${past.dateKey}`;
+  const pastSlotId = `${DOCTOR_ID}_${past.dateKey}_${pastTime}`;
+  const now = Timestamp.now();
+
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'doctor_schedules', pastScheduleId), {
+      doctorId: DOCTOR_ID,
+      doctorName: 'BS Bảo Mật',
+      specialtyId: SPECIALTY_ID,
+      specialty: 'Khoa Nội',
+      dateKey: past.dateKey,
+      date: past.date,
+      startTime: '08:00',
+      endTime: '17:00',
+      breakStart: '',
+      breakEnd: '',
+      slotDurationMinutes: 30,
+      capacityPerSlot: 5,
+      validSlots: [pastTime],
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  const patientDb = env.authenticatedContext(PATIENT_UID).firestore();
+  const apptId = 'sec-appt-past-day';
+  const slotRef = doc(patientDb, 'booked_slots', pastSlotId);
+  const apptRef = doc(patientDb, 'appointments', apptId);
+
+  await assertFails(
+    runTransaction(patientDb, async (tx) => {
+      await tx.get(doc(patientDb, 'doctor_schedules', pastScheduleId));
+      await tx.get(doc(patientDb, 'doctors', DOCTOR_ID));
+      await tx.get(slotRef);
+
+      tx.set(slotRef, {
+        capacity: 5,
+        bookedCount: 1,
+        nextQueueNumber: 2,
+        status: 'booked',
+        lastAppointmentId: apptId,
+        lastAction: 'book',
+        updatedAt: serverTimestamp(),
+        doctorId: DOCTOR_ID,
+        doctorName: 'BS Bảo Mật',
+        specialtyId: SPECIALTY_ID,
+        specialty: 'Khoa Nội',
+        dateKey: past.dateKey,
+        date: past.date,
+        time: pastTime,
+        appointmentId: apptId,
+        createdAt: serverTimestamp(),
+      });
+      tx.set(apptRef, {
+        appointmentId: apptId,
+        patientId: PATIENT_UID,
+        patientName: 'Patient 1',
+        phone: '0900000000',
+        patientProfileId: 'self',
+        patientRelationship: 'Bản thân',
+        specialty: 'Khoa Nội',
+        specialtyId: SPECIALTY_ID,
+        doctor: 'BS Bảo Mật',
+        doctorId: DOCTOR_ID,
+        date: past.date,
+        dateKey: past.dateKey,
+        time: pastTime,
+        note: '',
+        scheduleId: pastScheduleId,
+        slotId: pastSlotId,
+        queueNumber: 1,
+        slotCapacity: 5,
+        status: 'Chờ xác nhận',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }),
+  );
+});
+
+test('Bug 3 (valid): patient can book an appointment in the future (VN UTC+7)', async () => {
+  const patientDb = env.authenticatedContext(PATIENT_UID).firestore();
+  const apptId = 'sec-appt-future-valid';
+  const slotRef = doc(patientDb, 'booked_slots', SLOT_ID);
+  const apptRef = doc(patientDb, 'appointments', apptId);
+
+  await assertSucceeds(
+    runTransaction(patientDb, async (tx) => {
+      await tx.get(doc(patientDb, 'doctor_schedules', SCHEDULE_ID));
+      await tx.get(doc(patientDb, 'doctors', DOCTOR_ID));
+      await tx.get(slotRef);
+
+      tx.set(slotRef, {
+        capacity: 5,
+        bookedCount: 1,
+        nextQueueNumber: 2,
+        status: 'booked',
+        lastAppointmentId: apptId,
+        lastAction: 'book',
+        updatedAt: serverTimestamp(),
+        doctorId: DOCTOR_ID,
+        doctorName: 'BS Bảo Mật',
+        specialtyId: SPECIALTY_ID,
+        specialty: 'Khoa Nội',
+        dateKey: FUTURE.dateKey,
+        date: FUTURE.date,
+        time: SLOT_TIME,
+        appointmentId: apptId,
+        createdAt: serverTimestamp(),
+      });
+      tx.set(apptRef, {
+        appointmentId: apptId,
+        patientId: PATIENT_UID,
+        patientName: 'Patient 1',
+        phone: '0900000000',
+        patientProfileId: 'self',
+        patientRelationship: 'Bản thân',
+        specialty: 'Khoa Nội',
+        specialtyId: SPECIALTY_ID,
+        doctor: 'BS Bảo Mật',
+        doctorId: DOCTOR_ID,
+        date: FUTURE.date,
+        dateKey: FUTURE.dateKey,
+        time: SLOT_TIME,
+        note: '',
+        scheduleId: SCHEDULE_ID,
+        slotId: SLOT_ID,
+        queueNumber: 1,
+        slotCapacity: 5,
+        status: 'Chờ xác nhận',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }),
+  );
+});
