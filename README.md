@@ -50,6 +50,46 @@ Mở khu vực bác sĩ để xem lịch hôm nay, tìm lịch sắp tới và c
 
 Dashboard hiển thị số liệu và biểu đồ lịch hẹn. Dùng menu để quản lý lịch hẹn, bác sĩ, chuyên khoa, lịch trực, doanh nghiệp, gói khám và ưu đãi. Báo cáo vận hành hỗ trợ xem theo kỳ và xuất dữ liệu.
 
+## Cấu trúc thư mục
+
+```text
+├── lib/
+│   ├── main.dart                     # Điểm khởi chạy, luồng Bệnh nhân & Doanh nghiệp
+│   ├── firebase_options.dart         # Cấu hình Firebase (Android, Web, iOS, macOS, Windows)
+│   ├── admin_dashboard.dart          # Giao diện Quản trị (lịch hẹn cá nhân/doanh nghiệp, danh mục, lịch trực)
+│   ├── doctor_dashboard.dart         # Giao diện Bác sĩ (lịch khám, cập nhật trạng thái, hồ sơ khám)
+│   ├── exam_packages_management.dart # Quản lý gói khám
+│   ├── promotions_management.dart    # Quản lý mã ưu đãi
+│   ├── notification_page.dart        # Trang thông báo & cài đặt thông báo
+│   ├── notification_content.dart     # Nội dung thông báo theo trạng thái
+│   ├── weekly_schedule_utils.dart    # Tiện ích lịch trực hàng tuần
+│   ├── models/                       # Data models & logic tính toán thuần
+│   ├── services/                     # Dịch vụ truy vấn Firestore, xuất Excel/PDF, trợ lý MEDORA
+│   └── widgets/                      # Component & màn hình tách riêng (đặt lịch doanh nghiệp, báo cáo vận hành, chat)
+├── functions/                        # Firebase Cloud Functions (FCM push cho cập nhật trạng thái lịch)
+├── firestore.rules                   # Firestore Security Rules (project app-dat-lich-phong-kham)
+├── rules-tests/                      # Kiểm thử Firestore Security Rules với Emulator
+├── test/                             # Flutter unit & widget tests
+├── scripts/                          # Script build CI/Vercel (vercel-build.sh)
+├── docs/                             # Báo cáo & tài liệu dự án
+├── web/                              # Tài nguyên Flutter Web
+├── android/ ios/ windows/ macos/ linux/ # Cấu hình build theo từng nền tảng
+├── firebase.json                     # Cấu hình Firebase Hosting, Firestore Rules, Functions, Emulators
+└── vercel.json                       # Cấu hình deploy Flutter Web lên Vercel
+```
+
+## Deploy Web lên Vercel (kết nối Firebase)
+
+> Lưu ý: Vercel chỉ host **ứng dụng Web** (`build/web`), không host file cài đặt ứng dụng di động (`.apk`/`.aab`/`.ipa`). Bản Android/iOS build bằng `flutter build apk --release` / `flutter build appbundle --release` và phát hành qua Google Play hoặc Firebase App Distribution.
+
+1. Truy cập [Vercel](https://vercel.com) → **Add New Project** → Import repo GitHub `thiencr22-a11y/App_dat_lich_kham`.
+2. Vercel sẽ tự đọc [vercel.json](vercel.json) và [scripts/vercel-build.sh](scripts/vercel-build.sh) để cài Flutter SDK và build `build/web`.
+3. Thêm biến môi trường bắt buộc trong **Project Settings → Environment Variables**:
+   - `FIREBASE_APPCHECK_RECAPTCHA_ENTERPRISE_SITE_KEY`: Site key reCAPTCHA Enterprise của Web app trong Firebase App Check.
+4. Cấu hình domain Vercel trên Firebase & Google Cloud để tránh lỗi đăng nhập / App Check:
+   - **Firebase Console → Authentication → Settings → Authorized domains**: thêm domain Vercel (ví dụ `app-dat-lich-kham.vercel.app`).
+   - **Google Cloud Console → reCAPTCHA Enterprise**: thêm domain Vercel vào danh sách domain được phép của Site key.
+
 ## Kiểm tra và build
 
 ```powershell

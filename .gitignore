@@ -56,6 +56,10 @@ app_check_debug.json
 **/node_modules/
 .firebase/
 
+# AI / Agent tooling (local only, never push to project repo)
+.agents/
+skills-lock.json
+
 # Local backups
 *.backup
 *.bak
