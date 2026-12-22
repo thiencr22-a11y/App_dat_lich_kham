@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "214094431398",
+    "project_id": "app-dat-lich-phong-kham",
+    "storage_bucket": "app-dat-lich-phong-kham.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:214094431398:android:6e40394ce7a9f4a22f6067",
+        "android_client_info": {
+          "package_name": "com.example.app_dat_lich_cho_phong_kham_da_khoa"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAGGzMnwgar1PCeDVDdVruyDPeVOQvWopc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
