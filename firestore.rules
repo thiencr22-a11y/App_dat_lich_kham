@@ -816,8 +816,75 @@ service cloud.firestore {
             && data.updatedAt is timestamp
             && scheduleAllowsAppointment(data)
             && doctorAllowsAppointment(data)
-            && slotAfterMatchesAppointment(slotPath, data, appointmentId);
+            && slotAfterMatchesAppointment(slotPath, data, appointmentId)
+            && patientTimeLockAfterMatchesAppointment(data, appointmentId);
         }
+
+    function patientTimeLockAfterMatchesAppointment(data, appointmentId) {
+      let lockId = data.patientId + '_' + data.patientProfileId + '_' + data.dateKey + '_' + data.time;
+      let lockAfter = getAfter(/databases/$(database)/documents/patient_time_locks/$(lockId)).data;
+      return lockAfter.appointmentId == appointmentId
+        && lockAfter.status == 'active';
+    }
+
+    function validPatientTimeLockCreate(lockId, data) {
+      let appointmentPath = /databases/$(database)/documents/appointments/$(data.appointmentId);
+      let apptAfter = getAfter(appointmentPath).data;
+      return data.keys().hasOnly([
+          'ownerId',
+          'patientId',
+          'patientProfileId',
+          'dateKey',
+          'time',
+          'appointmentId',
+          'status',
+          'updatedAt'
+        ])
+        && data.ownerId == request.auth.uid
+        && data.status == 'active'
+        && data.updatedAt is timestamp
+        && lockId == data.patientId + '_' + data.patientProfileId + '_' + data.dateKey + '_' + data.time
+        && !exists(appointmentPath)
+        && existsAfter(appointmentPath)
+        && appointmentOwnedByCaller(apptAfter)
+        && apptAfter.patientId == data.patientId
+        && apptAfter.patientProfileId == data.patientProfileId
+        && apptAfter.dateKey == data.dateKey
+        && apptAfter.time == data.time
+        && apptAfter.status == 'Chờ xác nhận';
+    }
+
+    function validPatientTimeLockRebook(lockId, data) {
+      return resource.data.status == 'released'
+        && resource.data.ownerId == request.auth.uid
+        && validPatientTimeLockCreate(lockId, data);
+    }
+
+    function validPatientTimeLockRelease(lockId, data) {
+      let appointmentPath = /databases/$(database)/documents/appointments/$(resource.data.appointmentId);
+      let apptBefore = get(appointmentPath).data;
+      let apptAfter = getAfter(appointmentPath).data;
+      return resource.data.status == 'active'
+        && data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && data.status == 'released'
+        && data.updatedAt is timestamp
+        && lockId == resource.data.patientId + '_' + resource.data.patientProfileId + '_' + resource.data.dateKey + '_' + resource.data.time
+        && exists(appointmentPath)
+        && existsAfter(appointmentPath)
+        && apptBefore.get('status', '') in [
+          'Chờ xác nhận',
+          'Đã xác nhận',
+          'Đã đến',
+          'Đang khám',
+          'Đã khám',
+          'Vắng mặt'
+        ]
+        && apptAfter.get('status', '') in ['Đã hủy', 'Từ chối']
+        && (
+          isAdmin()
+          || resource.data.ownerId == request.auth.uid
+        );
+    }
 
     function validBookedSlotCreate(slotId, data) {
       let appointmentPath = /databases/$(database)/documents/appointments/$(data.lastAppointmentId);
@@ -1171,6 +1238,29 @@ service cloud.firestore {
         );
 
       // Legacy slot documents are retained as counters after cancellation.
+      allow delete: if false;
+    }
+
+    // Per-person time slot lock: prevents the same patient/profile from holding
+    // two active appointments at the same date & time across different specialties.
+    match /patient_time_locks/{lockId} {
+      allow get: if signedIn()
+        && (
+          resource == null
+          || resource.data.ownerId == request.auth.uid
+          || isAdmin()
+        );
+      allow list: if false;
+
+      allow create: if signedIn()
+        && validPatientTimeLockCreate(lockId, request.resource.data);
+
+      allow update: if signedIn()
+        && (
+          validPatientTimeLockRebook(lockId, request.resource.data)
+          || validPatientTimeLockRelease(lockId, request.resource.data)
+        );
+
       allow delete: if false;
     }
 

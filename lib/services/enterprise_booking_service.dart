@@ -10,6 +10,7 @@ String enterpriseBookingFailureMessage(Object error) {
       'SCHEDULE_UNAVAILABLE' ||
       'SELECTED_DOCTOR_UNAVAILABLE' ||
       'NO_DOCTOR_AVAILABLE' => 'Không còn bác sĩ phù hợp ở giờ đã chọn.',
+      'PATIENT_TIME_CONFLICT' => 'Nhân viên đã có lịch khám khác trùng giờ này.',
       'EXAM_PACKAGE_UNAVAILABLE' ||
       'EXAM_PACKAGE_INVALID' => 'Gói khám hiện không khả dụng.',
       'PROMOTION_UNAVAILABLE' => 'Mã ưu đãi hiện không khả dụng.',
@@ -180,11 +181,38 @@ class EnterpriseBookingService {
         slotSnapshot = await transaction.get(slotRef);
       }
 
+      final lockPatientId = data['patientId']?.toString() ?? '';
+      final lockProfileId = data['patientProfileId']?.toString() ?? '';
+      final lockDateKey = data['dateKey']?.toString() ?? '';
+      final lockTime = data['time']?.toString() ?? '';
+      DocumentReference<Map<String, dynamic>>? timeLockRef;
+      DocumentSnapshot<Map<String, dynamic>>? timeLockSnapshot;
+      if (lockPatientId.isNotEmpty &&
+          lockProfileId.isNotEmpty &&
+          lockDateKey.isNotEmpty &&
+          lockTime.isNotEmpty) {
+        timeLockRef = firestore
+            .collection('patient_time_locks')
+            .doc('${lockPatientId}_${lockProfileId}_${lockDateKey}_$lockTime');
+        timeLockSnapshot = await transaction.get(timeLockRef);
+      }
+
       transaction.update(appointmentRef, {
         'status': 'Đã hủy',
         'updatedAt': FieldValue.serverTimestamp(),
       });
       transaction.update(employeeRef, {'appointmentStatus': 'Đã hủy'});
+
+      if (timeLockRef != null &&
+          timeLockSnapshot != null &&
+          timeLockSnapshot.exists &&
+          timeLockSnapshot.data()?['appointmentId'] == appointmentId &&
+          timeLockSnapshot.data()?['status'] == 'active') {
+        transaction.update(timeLockRef, {
+          'status': 'released',
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
 
       if (slotRef != null && slotSnapshot != null && slotSnapshot.exists) {
         final slotData = slotSnapshot.data() ?? <String, dynamic>{};

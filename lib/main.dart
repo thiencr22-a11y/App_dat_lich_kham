@@ -96,6 +96,16 @@ String buildBookedSlotDocumentId(String doctorId, String dateKey, String time) {
   return '${doctorId}_${dateKey}_$time';
 }
 
+/// ID khóa thời gian theo từng người khám để chặn đặt 2 lịch trùng giờ ở 2 khoa khác nhau.
+String buildPatientTimeLockDocumentId(
+  String patientId,
+  String patientProfileId,
+  String dateKey,
+  String time,
+) {
+  return '${patientId}_${patientProfileId}_${dateKey}_$time';
+}
+
 String formatDateKey(DateTime date) {
   final year = date.year.toString().padLeft(4, '0');
   final month = date.month.toString().padLeft(2, '0');
@@ -1305,6 +1315,16 @@ class _AppShellState extends State<AppShell> {
         : firestore
               .collection('patient_profiles')
               .doc(appointment.patientProfileId);
+    final timeLockRef = firestore
+        .collection('patient_time_locks')
+        .doc(
+          buildPatientTimeLockDocumentId(
+            patientId,
+            appointment.patientProfileId,
+            appointment.dateKey,
+            appointment.time,
+          ),
+        );
     final packageRef = appointment.examPackageId.isEmpty
         ? null
         : firestore.collection('exam_packages').doc(appointment.examPackageId);
@@ -1364,6 +1384,11 @@ class _AppShellState extends State<AppShell> {
           throw StateError('ENTERPRISE_EMPLOYEE_CHANGED');
         }
         companyName = companyData['companyName']?.toString() ?? '';
+      }
+      final timeLockSnapshot = await transaction.get(timeLockRef);
+      if (timeLockSnapshot.exists &&
+          timeLockSnapshot.data()?['status'] == 'active') {
+        throw StateError('PATIENT_TIME_CONFLICT');
       }
       Map<String, dynamic>? familyProfile;
       if (profileRef != null) {
@@ -1598,6 +1623,16 @@ class _AppShellState extends State<AppShell> {
         });
       }
       transaction.set(slotRef, slotPayload, SetOptions(merge: true));
+      transaction.set(timeLockRef, {
+        'ownerId': accountId,
+        'patientId': patientId,
+        'patientProfileId': appointment.patientProfileId,
+        'dateKey': appointment.dateKey,
+        'time': appointment.time,
+        'appointmentId': appointmentRef.id,
+        'status': 'active',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
       debugPrint('BOOKING_STAGE=queue_slot_write');
       transaction.set(appointmentRef, {
         'appointmentId': appointmentRef.id,
@@ -4236,6 +4271,8 @@ class _BookingFormState extends State<_BookingForm> {
                             : message == 'NO_DOCTOR_AVAILABLE'
                             ? 'Không có bác sĩ đang trực thuộc chuyên khoa này. '
                                   'Hãy chọn ngày hoặc giờ khác.'
+                            : message == 'PATIENT_TIME_CONFLICT'
+                            ? 'Người khám này đã có lịch hẹn khác vào cùng ngày và giờ. Không thể đặt 2 lịch trùng thời điểm.'
                             : message == 'SLOT_TAKEN'
                             ? 'Khung giờ này vừa được người khác đặt. Hãy tải lại danh sách giờ.'
                             : message == 'SCHEDULE_UNAVAILABLE'
@@ -5214,10 +5251,44 @@ class _AppointmentListTabState extends State<_AppointmentListTab> {
           slotSnapshot = await transaction.get(slotRef);
         }
 
+        final lockPatientId = data['patientId']?.toString() ?? '';
+        final lockProfileId = data['patientProfileId']?.toString() ?? 'self';
+        final lockDateKey = data['dateKey']?.toString() ?? '';
+        final lockTime = data['time']?.toString() ?? '';
+        DocumentReference<Map<String, dynamic>>? timeLockRef;
+        DocumentSnapshot<Map<String, dynamic>>? timeLockSnapshot;
+        if (lockPatientId.isNotEmpty &&
+            lockProfileId.isNotEmpty &&
+            lockDateKey.isNotEmpty &&
+            lockTime.isNotEmpty) {
+          timeLockRef = firestore
+              .collection('patient_time_locks')
+              .doc(
+                buildPatientTimeLockDocumentId(
+                  lockPatientId,
+                  lockProfileId,
+                  lockDateKey,
+                  lockTime,
+                ),
+              );
+          timeLockSnapshot = await transaction.get(timeLockRef);
+        }
+
         transaction.update(appointmentRef, {
           'status': 'Đã hủy',
           'updatedAt': FieldValue.serverTimestamp(),
         });
+
+        if (timeLockRef != null &&
+            timeLockSnapshot != null &&
+            timeLockSnapshot.exists &&
+            timeLockSnapshot.data()?['appointmentId'] == appointment.id &&
+            timeLockSnapshot.data()?['status'] == 'active') {
+          transaction.update(timeLockRef, {
+            'status': 'released',
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
 
         if (isEnterprise &&
             data['enterpriseBookingId'] is String &&

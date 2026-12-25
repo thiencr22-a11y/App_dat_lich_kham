@@ -119,6 +119,7 @@ test('patient books into a new slot and redeems MEDORA10 atomically', async () =
   const scheduleRefs = doctorIds.map((id) => doc(db, 'doctor_schedules', `${id}_${dateKey}`));
   const doctorRefs = doctorIds.map((id) => doc(db, 'doctors', id));
   const slotRefs = doctorIds.map((id) => doc(db, 'booked_slots', `${id}_${dateKey}_${time}`));
+  const timeLockRef = doc(db, 'patient_time_locks', `${patientId}_self_${dateKey}_${time}`);
   const chosenIndex = 0;
   const doctorId = doctorIds[chosenIndex];
   const doctorName = `Bác sĩ ${doctorId}`;
@@ -129,6 +130,7 @@ test('patient books into a new slot and redeems MEDORA10 atomically', async () =
     await transaction.get(packageRef);
     await transaction.get(promotionRef);
     await transaction.get(redemptionRef);
+    await transaction.get(timeLockRef);
     for (const ref of scheduleRefs) await transaction.get(ref);
     for (const ref of doctorRefs) await transaction.get(ref);
     for (const ref of slotRefs) await transaction.get(ref);
@@ -145,6 +147,16 @@ test('patient books into a new slot and redeems MEDORA10 atomically', async () =
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     }, { merge: true });
+    transaction.set(timeLockRef, {
+      ownerId: patientId,
+      patientId,
+      patientProfileId: 'self',
+      dateKey,
+      time,
+      appointmentId,
+      status: 'active',
+      updatedAt: serverTimestamp(),
+    });
     transaction.set(slotRefs[chosenIndex], {
       capacity: 5,
       bookedCount: 1,

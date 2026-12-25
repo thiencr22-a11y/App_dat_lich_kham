@@ -184,19 +184,48 @@ class _AdminDashboardState extends State<AdminDashboard> {
         final slotId = data['slotId']?.toString() ?? '';
         DocumentReference<Map<String, dynamic>>? slotRef;
         DocumentSnapshot<Map<String, dynamic>>? slotSnapshot;
+        DocumentReference<Map<String, dynamic>>? timeLockRef;
+        DocumentSnapshot<Map<String, dynamic>>? timeLockSnapshot;
         final shouldReleaseCapacity =
             (status == 'Đã hủy' || status == 'Từ chối') &&
             previousStatus != 'Đã hủy' &&
             previousStatus != 'Từ chối';
-        if (slotId.isNotEmpty && shouldReleaseCapacity) {
-          slotRef = firestore.collection('booked_slots').doc(slotId);
-          slotSnapshot = await transaction.get(slotRef);
+        if (shouldReleaseCapacity) {
+          if (slotId.isNotEmpty) {
+            slotRef = firestore.collection('booked_slots').doc(slotId);
+            slotSnapshot = await transaction.get(slotRef);
+          }
+          final lockPatientId = data['patientId']?.toString() ?? '';
+          final lockProfileId = data['patientProfileId']?.toString() ?? 'self';
+          final lockDateKey = data['dateKey']?.toString() ?? '';
+          final lockTime = data['time']?.toString() ?? '';
+          if (lockPatientId.isNotEmpty &&
+              lockProfileId.isNotEmpty &&
+              lockDateKey.isNotEmpty &&
+              lockTime.isNotEmpty) {
+            timeLockRef = firestore
+                .collection('patient_time_locks')
+                .doc(
+                  '${lockPatientId}_${lockProfileId}_${lockDateKey}_$lockTime',
+                );
+            timeLockSnapshot = await transaction.get(timeLockRef);
+          }
         }
 
         transaction.update(appointmentRef, {
           'status': status,
           'updatedAt': FieldValue.serverTimestamp(),
         });
+        if (timeLockRef != null &&
+            timeLockSnapshot != null &&
+            timeLockSnapshot.exists &&
+            timeLockSnapshot.data()?['appointmentId'] == appointmentId &&
+            timeLockSnapshot.data()?['status'] == 'active') {
+          transaction.update(timeLockRef, {
+            'status': 'released',
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
         if (data['bookingType'] == 'enterprise' &&
             data['enterpriseBookingId'] is String &&
             data['enterpriseEmployeeId'] is String) {

@@ -359,6 +359,7 @@ test('Bug 2 (valid): patient books appointment with promotion and increments use
   const redemptionRef = doc(patientDb, 'promotions', PROMO_ID, 'redemptions', PATIENT_UID);
   const slotRef = doc(patientDb, 'booked_slots', SLOT_ID);
   const apptRef = doc(patientDb, 'appointments', apptId);
+  const lockRef = doc(patientDb, 'patient_time_locks', `${PATIENT_UID}_self_${FUTURE.dateKey}_${SLOT_TIME}`);
 
   await assertSucceeds(
     runTransaction(patientDb, async (tx) => {
@@ -368,6 +369,7 @@ test('Bug 2 (valid): patient books appointment with promotion and increments use
       await tx.get(doc(patientDb, 'doctor_schedules', SCHEDULE_ID));
       await tx.get(doc(patientDb, 'doctors', DOCTOR_ID));
       await tx.get(slotRef);
+      await tx.get(lockRef);
 
       tx.update(promoRef, {
         usedCount: 1,
@@ -385,6 +387,16 @@ test('Bug 2 (valid): patient books appointment with promotion and increments use
         },
         { merge: true },
       );
+      tx.set(lockRef, {
+        ownerId: PATIENT_UID,
+        patientId: PATIENT_UID,
+        patientProfileId: 'self',
+        dateKey: FUTURE.dateKey,
+        time: SLOT_TIME,
+        appointmentId: apptId,
+        status: 'active',
+        updatedAt: serverTimestamp(),
+      });
       tx.set(slotRef, {
         capacity: 5,
         bookedCount: 1,
@@ -488,6 +500,7 @@ test('Bug 2 (valid): enterprise booking books employee with promotion and increm
   const slotRef = doc(patientDb, 'booked_slots', SLOT_ID);
   const apptRef = doc(patientDb, 'appointments', apptId);
   const empRef = doc(patientDb, 'enterprise_bookings', bookingId, 'employees', employeeId);
+  const lockRef = doc(patientDb, 'patient_time_locks', `${apptId}_${apptId}_${FUTURE.dateKey}_${SLOT_TIME}`);
 
   await assertSucceeds(
     runTransaction(patientDb, async (tx) => {
@@ -499,6 +512,7 @@ test('Bug 2 (valid): enterprise booking books employee with promotion and increm
       await tx.get(doc(patientDb, 'doctor_schedules', SCHEDULE_ID));
       await tx.get(doc(patientDb, 'doctors', DOCTOR_ID));
       await tx.get(slotRef);
+      await tx.get(lockRef);
 
       tx.update(promoRef, {
         usedCount: 1,
@@ -516,6 +530,16 @@ test('Bug 2 (valid): enterprise booking books employee with promotion and increm
         },
         { merge: true },
       );
+      tx.set(lockRef, {
+        ownerId: PATIENT_UID,
+        patientId: apptId,
+        patientProfileId: apptId,
+        dateKey: FUTURE.dateKey,
+        time: SLOT_TIME,
+        appointmentId: apptId,
+        status: 'active',
+        updatedAt: serverTimestamp(),
+      });
       tx.set(slotRef, {
         capacity: 5,
         bookedCount: 1,
@@ -623,12 +647,25 @@ test('Bug 3 (blocked): patient cannot book an appointment in the past (VN UTC+7)
   const apptId = 'sec-appt-past-day';
   const slotRef = doc(patientDb, 'booked_slots', pastSlotId);
   const apptRef = doc(patientDb, 'appointments', apptId);
+  const lockRef = doc(patientDb, 'patient_time_locks', `${PATIENT_UID}_self_${past.dateKey}_${pastTime}`);
 
   await assertFails(
     runTransaction(patientDb, async (tx) => {
       await tx.get(doc(patientDb, 'doctor_schedules', pastScheduleId));
       await tx.get(doc(patientDb, 'doctors', DOCTOR_ID));
       await tx.get(slotRef);
+      await tx.get(lockRef);
+
+      tx.set(lockRef, {
+        ownerId: PATIENT_UID,
+        patientId: PATIENT_UID,
+        patientProfileId: 'self',
+        dateKey: past.dateKey,
+        time: pastTime,
+        appointmentId: apptId,
+        status: 'active',
+        updatedAt: serverTimestamp(),
+      });
 
       tx.set(slotRef, {
         capacity: 5,
@@ -680,12 +717,25 @@ test('Bug 3 (valid): patient can book an appointment in the future (VN UTC+7)', 
   const apptId = 'sec-appt-future-valid';
   const slotRef = doc(patientDb, 'booked_slots', SLOT_ID);
   const apptRef = doc(patientDb, 'appointments', apptId);
+  const lockRef = doc(patientDb, 'patient_time_locks', `${PATIENT_UID}_self_${FUTURE.dateKey}_${SLOT_TIME}`);
 
   await assertSucceeds(
     runTransaction(patientDb, async (tx) => {
       await tx.get(doc(patientDb, 'doctor_schedules', SCHEDULE_ID));
       await tx.get(doc(patientDb, 'doctors', DOCTOR_ID));
       await tx.get(slotRef);
+      await tx.get(lockRef);
+
+      tx.set(lockRef, {
+        ownerId: PATIENT_UID,
+        patientId: PATIENT_UID,
+        patientProfileId: 'self',
+        dateKey: FUTURE.dateKey,
+        time: SLOT_TIME,
+        appointmentId: apptId,
+        status: 'active',
+        updatedAt: serverTimestamp(),
+      });
 
       tx.set(slotRef, {
         capacity: 5,
@@ -722,6 +772,261 @@ test('Bug 3 (valid): patient can book an appointment in the future (VN UTC+7)', 
         note: '',
         scheduleId: SCHEDULE_ID,
         slotId: SLOT_ID,
+        queueNumber: 1,
+        slotCapacity: 5,
+        status: 'Chờ xác nhận',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }),
+  );
+});
+
+// =========================================================================
+// 4. Prevent same patient from booking 2 different specialties at same time
+// =========================================================================
+
+test('Time lock (blocked): same patient cannot book 2 different specialties at the exact same date & time', async () => {
+  const now = Timestamp.now();
+  const doctor2Id = 'sec-doctor-2';
+  const spec2Id = 'sec-spec-2';
+  const schedule2Id = `${doctor2Id}_${FUTURE.dateKey}`;
+  const slot2Id = `${doctor2Id}_${FUTURE.dateKey}_${SLOT_TIME}`;
+
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await Promise.all([
+      setDoc(doc(db, 'doctors', doctor2Id), {
+        name: 'BS Tim Mạch',
+        specialtyId: spec2Id,
+        specialty: 'Tim Mạch',
+        isActive: true,
+      }),
+      setDoc(doc(db, 'doctor_schedules', schedule2Id), {
+        doctorId: doctor2Id,
+        doctorName: 'BS Tim Mạch',
+        specialtyId: spec2Id,
+        specialty: 'Tim Mạch',
+        dateKey: FUTURE.dateKey,
+        date: FUTURE.date,
+        startTime: '08:00',
+        endTime: '17:00',
+        breakStart: '',
+        breakEnd: '',
+        slotDurationMinutes: 30,
+        capacityPerSlot: 5,
+        validSlots: [SLOT_TIME],
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+      }),
+    ]);
+  });
+
+  const patientDb = env.authenticatedContext(PATIENT_UID).firestore();
+  const lockId = `${PATIENT_UID}_self_${FUTURE.dateKey}_${SLOT_TIME}`;
+  const lockRef = doc(patientDb, 'patient_time_locks', lockId);
+
+  // 1st booking: Khoa Nội at 09:00 -> succeeds
+  const appt1Id = 'sec-appt-lock-spec1';
+  await assertSucceeds(
+    runTransaction(patientDb, async (tx) => {
+      const slotRef = doc(patientDb, 'booked_slots', SLOT_ID);
+      await tx.get(doc(patientDb, 'doctor_schedules', SCHEDULE_ID));
+      await tx.get(doc(patientDb, 'doctors', DOCTOR_ID));
+      await tx.get(slotRef);
+      await tx.get(lockRef);
+      tx.set(lockRef, {
+        ownerId: PATIENT_UID,
+        patientId: PATIENT_UID,
+        patientProfileId: 'self',
+        dateKey: FUTURE.dateKey,
+        time: SLOT_TIME,
+        appointmentId: appt1Id,
+        status: 'active',
+        updatedAt: serverTimestamp(),
+      });
+      tx.set(slotRef, {
+        capacity: 5,
+        bookedCount: 1,
+        nextQueueNumber: 2,
+        status: 'booked',
+        lastAppointmentId: appt1Id,
+        lastAction: 'book',
+        updatedAt: serverTimestamp(),
+        doctorId: DOCTOR_ID,
+        doctorName: 'BS Bảo Mật',
+        specialtyId: SPECIALTY_ID,
+        specialty: 'Khoa Nội',
+        dateKey: FUTURE.dateKey,
+        date: FUTURE.date,
+        time: SLOT_TIME,
+        appointmentId: appt1Id,
+        createdAt: serverTimestamp(),
+      });
+      tx.set(doc(patientDb, 'appointments', appt1Id), {
+        appointmentId: appt1Id,
+        patientId: PATIENT_UID,
+        patientName: 'Patient 1',
+        phone: '0900000000',
+        patientProfileId: 'self',
+        patientRelationship: 'Bản thân',
+        specialty: 'Khoa Nội',
+        specialtyId: SPECIALTY_ID,
+        doctor: 'BS Bảo Mật',
+        doctorId: DOCTOR_ID,
+        date: FUTURE.date,
+        dateKey: FUTURE.dateKey,
+        time: SLOT_TIME,
+        note: '',
+        scheduleId: SCHEDULE_ID,
+        slotId: SLOT_ID,
+        queueNumber: 1,
+        slotCapacity: 5,
+        status: 'Chờ xác nhận',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }),
+  );
+
+  // 2nd booking: Tim Mạch at the EXACT same 09:00 -> MUST FAIL!
+  const appt2Id = 'sec-appt-lock-spec2';
+  await assertFails(
+    runTransaction(patientDb, async (tx) => {
+      const slot2Ref = doc(patientDb, 'booked_slots', slot2Id);
+      await tx.get(doc(patientDb, 'doctor_schedules', schedule2Id));
+      await tx.get(doc(patientDb, 'doctors', doctor2Id));
+      await tx.get(slot2Ref);
+      await tx.get(lockRef);
+      tx.set(lockRef, {
+        ownerId: PATIENT_UID,
+        patientId: PATIENT_UID,
+        patientProfileId: 'self',
+        dateKey: FUTURE.dateKey,
+        time: SLOT_TIME,
+        appointmentId: appt2Id,
+        status: 'active',
+        updatedAt: serverTimestamp(),
+      });
+      tx.set(slot2Ref, {
+        capacity: 5,
+        bookedCount: 1,
+        nextQueueNumber: 2,
+        status: 'booked',
+        lastAppointmentId: appt2Id,
+        lastAction: 'book',
+        updatedAt: serverTimestamp(),
+        doctorId: doctor2Id,
+        doctorName: 'BS Tim Mạch',
+        specialtyId: spec2Id,
+        specialty: 'Tim Mạch',
+        dateKey: FUTURE.dateKey,
+        date: FUTURE.date,
+        time: SLOT_TIME,
+        appointmentId: appt2Id,
+        createdAt: serverTimestamp(),
+      });
+      tx.set(doc(patientDb, 'appointments', appt2Id), {
+        appointmentId: appt2Id,
+        patientId: PATIENT_UID,
+        patientName: 'Patient 1',
+        phone: '0900000000',
+        patientProfileId: 'self',
+        patientRelationship: 'Bản thân',
+        specialty: 'Tim Mạch',
+        specialtyId: spec2Id,
+        doctor: 'BS Tim Mạch',
+        doctorId: doctor2Id,
+        date: FUTURE.date,
+        dateKey: FUTURE.dateKey,
+        time: SLOT_TIME,
+        note: '',
+        scheduleId: schedule2Id,
+        slotId: slot2Id,
+        queueNumber: 1,
+        slotCapacity: 5,
+        status: 'Chờ xác nhận',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }),
+  );
+
+  // Cancel 1st booking (releasing lock) -> then 2nd booking at 09:00 SUCCEEDS!
+  await assertSucceeds(
+    runTransaction(patientDb, async (tx) => {
+      const appt1Ref = doc(patientDb, 'appointments', appt1Id);
+      const slotRef = doc(patientDb, 'booked_slots', SLOT_ID);
+      await tx.get(appt1Ref);
+      await tx.get(slotRef);
+      await tx.get(lockRef);
+      tx.update(appt1Ref, { status: 'Đã hủy', updatedAt: serverTimestamp() });
+      tx.update(lockRef, { status: 'released', updatedAt: serverTimestamp() });
+      tx.update(slotRef, {
+        capacity: 5,
+        bookedCount: 0,
+        nextQueueNumber: 2,
+        status: 'open',
+        lastAppointmentId: appt1Id,
+        lastAction: 'cancel',
+        updatedAt: serverTimestamp(),
+      });
+    }),
+  );
+
+  await assertSucceeds(
+    runTransaction(patientDb, async (tx) => {
+      const slot2Ref = doc(patientDb, 'booked_slots', slot2Id);
+      await tx.get(doc(patientDb, 'doctor_schedules', schedule2Id));
+      await tx.get(doc(patientDb, 'doctors', doctor2Id));
+      await tx.get(slot2Ref);
+      await tx.get(lockRef);
+      tx.set(lockRef, {
+        ownerId: PATIENT_UID,
+        patientId: PATIENT_UID,
+        patientProfileId: 'self',
+        dateKey: FUTURE.dateKey,
+        time: SLOT_TIME,
+        appointmentId: appt2Id,
+        status: 'active',
+        updatedAt: serverTimestamp(),
+      });
+      tx.set(slot2Ref, {
+        capacity: 5,
+        bookedCount: 1,
+        nextQueueNumber: 2,
+        status: 'booked',
+        lastAppointmentId: appt2Id,
+        lastAction: 'book',
+        updatedAt: serverTimestamp(),
+        doctorId: doctor2Id,
+        doctorName: 'BS Tim Mạch',
+        specialtyId: spec2Id,
+        specialty: 'Tim Mạch',
+        dateKey: FUTURE.dateKey,
+        date: FUTURE.date,
+        time: SLOT_TIME,
+        appointmentId: appt2Id,
+        createdAt: serverTimestamp(),
+      });
+      tx.set(doc(patientDb, 'appointments', appt2Id), {
+        appointmentId: appt2Id,
+        patientId: PATIENT_UID,
+        patientName: 'Patient 1',
+        phone: '0900000000',
+        patientProfileId: 'self',
+        patientRelationship: 'Bản thân',
+        specialty: 'Tim Mạch',
+        specialtyId: spec2Id,
+        doctor: 'BS Tim Mạch',
+        doctorId: doctor2Id,
+        date: FUTURE.date,
+        dateKey: FUTURE.dateKey,
+        time: SLOT_TIME,
+        note: '',
+        scheduleId: schedule2Id,
+        slotId: slot2Id,
         queueNumber: 1,
         slotCapacity: 5,
         status: 'Chờ xác nhận',
