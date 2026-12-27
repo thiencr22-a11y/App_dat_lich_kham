@@ -1,0 +1,316 @@
+{
+  "databaseType": "Google Cloud Firestore (NoSQL Document Database)",
+  "projectId": "app-dat-lich-phong-kham",
+  "rulesVersion": "2",
+  "timezone": "Asia/Ho_Chi_Minh (UTC+7)",
+  "collections": {
+    "users": {
+      "documentId": "{uid} (Firebase Auth UID)",
+      "accessControl": "Owner reads/updates profile fields; Admin reads & links doctorId; no delete.",
+      "fields": {
+        "email": "string",
+        "displayName": "string",
+        "phone": "string",
+        "role": "string ('patient' | 'doctor' | 'admin')",
+        "doctorId": "string (optional, required when role == 'doctor')",
+        "fcmInstallationId": "string (optional)",
+        "fcmInstallationIdUpdatedAt": "timestamp (optional)",
+        "createdAt": "timestamp",
+        "updatedAt": "timestamp"
+      }
+    },
+    "patient_profiles": {
+      "documentId": "{profileId}",
+      "accessControl": "Strictly private to ownerId (includes CCCD/CMND).",
+      "fields": {
+        "ownerId": "string (FK -> users.uid)",
+        "fullName": "string (1..120 chars)",
+        "phone": "string (regex ^\\+?[0-9]{9,15}$)",
+        "relationship": "string (1..40 chars, e.g. 'Con', 'Vợ/Chồng', 'Cha/Mẹ')",
+        "idNumber": "string (empty or 9/12 digits)",
+        "createdAt": "timestamp",
+        "updatedAt": "timestamp"
+      }
+    },
+    "specialties": {
+      "documentId": "{specialtyId}",
+      "accessControl": "Public read; Admin write.",
+      "fields": {
+        "name": "string",
+        "description": "string",
+        "isActive": "boolean",
+        "createdAt": "timestamp",
+        "updatedAt": "timestamp"
+      }
+    },
+    "doctors": {
+      "documentId": "{doctorId}",
+      "accessControl": "Signed-in read; Admin write. Contact PII stored separately in doctor_private.",
+      "fields": {
+        "name": "string",
+        "specialtyId": "string (FK -> specialties)",
+        "specialty": "string",
+        "title": "string",
+        "education": "string",
+        "description": "string",
+        "photoUrl": "string",
+        "yearsExperience": "int | null",
+        "isActive": "boolean",
+        "createdAt": "timestamp",
+        "updatedAt": "timestamp"
+      }
+    },
+    "doctor_private": {
+      "documentId": "{doctorId} (matches doctors/{doctorId})",
+      "accessControl": "Admin only.",
+      "fields": {
+        "phone": "string",
+        "email": "string",
+        "createdAt": "timestamp",
+        "updatedAt": "timestamp"
+      }
+    },
+    "doctor_schedules": {
+      "documentId": "{doctorId}_{YYYY-MM-DD}",
+      "accessControl": "Patients/Admin read all; Doctors read own schedules; Admin write.",
+      "fields": {
+        "doctorId": "string (FK -> doctors)",
+        "doctorName": "string",
+        "specialtyId": "string (FK -> specialties)",
+        "specialty": "string",
+        "dateKey": "string (YYYY-MM-DD)",
+        "date": "string (DD/MM/YYYY)",
+        "startTime": "string (HH:MM)",
+        "endTime": "string (HH:MM)",
+        "breakStart": "string (HH:MM or '')",
+        "breakEnd": "string (HH:MM or '')",
+        "slotDurationMinutes": "int (1..1440)",
+        "capacityPerSlot": "int (1..20, default 5)",
+        "validSlots": "array<string> (HH:MM, 1..288 items)",
+        "isActive": "boolean",
+        "scheduleSource": "string (optional: 'weekly')",
+        "recurrenceWeekdays": "array<int> (optional: 1..7)",
+        "recurrenceStartDateKey": "string (optional: YYYY-MM-DD)",
+        "recurrenceEndDateKey": "string (optional: YYYY-MM-DD)",
+        "createdAt": "timestamp",
+        "updatedAt": "timestamp"
+      }
+    },
+    "exam_packages": {
+      "documentId": "{packageId}",
+      "accessControl": "Signed-in users read active packages; Admin full CRUD.",
+      "fields": {
+        "name": "string (1..120 chars)",
+        "category": "string (1..80 chars)",
+        "description": "string (0..1000 chars)",
+        "price": "int (0..1000000000)",
+        "durationMinutes": "int (1..1440)",
+        "includes": "array<string> (0..30 items)",
+        "isActive": "boolean",
+        "createdAt": "timestamp",
+        "updatedAt": "timestamp"
+      }
+    },
+    "promotions": {
+      "documentId": "{promotionId} (uppercase code, regex ^[A-Z0-9_-]{3,24}$)",
+      "accessControl": "Signed-in get active code; Admin full CRUD; atomic usage increment on appointment booking.",
+      "fields": {
+        "code": "string (matches promotionId)",
+        "name": "string (1..100 chars)",
+        "description": "string (0..500 chars)",
+        "discountType": "string ('percent' | 'fixed')",
+        "discountValue": "int",
+        "maxDiscount": "int",
+        "minOrderValue": "int",
+        "startsAt": "timestamp",
+        "endsAt": "timestamp",
+        "usageLimit": "int (0 = unlimited)",
+        "usedCount": "int",
+        "perUserLimit": "int (1..100)",
+        "isActive": "boolean",
+        "lastAppointmentId": "string",
+        "createdAt": "timestamp",
+        "updatedAt": "timestamp"
+      },
+      "subcollections": {
+        "redemptions": {
+          "documentId": "{uid}",
+          "fields": {
+            "patientId": "string (FK -> users.uid)",
+            "usedCount": "int",
+            "lastAppointmentId": "string (FK -> appointments)",
+            "createdAt": "timestamp",
+            "updatedAt": "timestamp"
+          }
+        }
+      }
+    },
+    "appointments": {
+      "documentId": "{appointmentId} (Auto ID for personal, 'enterprise_{bookingId}_{employeeId}' for enterprise)",
+      "accessControl": "Owner/Admin/Assigned Doctor read; atomic create with booked_slots + patient_time_locks (+ optional promotion); status transitions enforced by role.",
+      "fields": {
+        "appointmentId": "string",
+        "patientId": "string",
+        "patientName": "string",
+        "phone": "string",
+        "patientProfileId": "string ('self' | patient_profiles.id | enterprise_...)",
+        "patientRelationship": "string",
+        "bookingType": "string (optional, 'enterprise' for corporate)",
+        "enterpriseBookingId": "string (optional, FK -> enterprise_bookings)",
+        "enterpriseEmployeeId": "string (optional, FK -> employees)",
+        "enterpriseCompanyName": "string (optional)",
+        "bookedBy": "string (optional, FK -> users.uid for corporate)",
+        "examPackageId": "string",
+        "examPackageName": "string",
+        "examPackagePrice": "int",
+        "examPackageDurationMinutes": "int",
+        "examPackageIncludes": "array<string>",
+        "promotionId": "string",
+        "promotionCode": "string",
+        "promotionName": "string",
+        "promotionDiscountType": "string ('none' | 'percent' | 'fixed')",
+        "promotionDiscountValue": "int",
+        "promotionDiscountAmount": "int",
+        "promotionOriginalAmount": "int",
+        "promotionFinalAmount": "int",
+        "specialtyId": "string (FK -> specialties)",
+        "specialty": "string",
+        "doctorId": "string (FK -> doctors)",
+        "doctor": "string",
+        "scheduleId": "string ({doctorId}_{dateKey})",
+        "slotId": "string ({doctorId}_{dateKey}_{time})",
+        "dateKey": "string (YYYY-MM-DD)",
+        "date": "string (DD/MM/YYYY)",
+        "time": "string (HH:MM)",
+        "queueNumber": "int (>= 1)",
+        "slotCapacity": "int (1..20)",
+        "note": "string",
+        "status": "string ('Chờ xác nhận' | 'Đã xác nhận' | 'Đã đến' | 'Đang khám' | 'Đã khám' | 'Đã hủy' | 'Vắng mặt' | 'Từ chối')",
+        "createdAt": "timestamp",
+        "updatedAt": "timestamp"
+      }
+    },
+    "booked_slots": {
+      "documentId": "{doctorId}_{YYYY-MM-DD}_{HH:MM}",
+      "accessControl": "Signed-in read; atomic create/update paired with appointments create or cancel/reject; no delete.",
+      "fields": {
+        "doctorId": "string",
+        "doctorName": "string",
+        "specialtyId": "string",
+        "specialty": "string",
+        "dateKey": "string (YYYY-MM-DD)",
+        "date": "string (DD/MM/YYYY)",
+        "time": "string (HH:MM)",
+        "appointmentId": "string",
+        "lastAppointmentId": "string",
+        "lastAction": "string ('book' | 'cancel')",
+        "status": "string ('booked' | 'open')",
+        "capacity": "int (1..20)",
+        "bookedCount": "int (0..capacity)",
+        "nextQueueNumber": "int (monotonic >= 2)",
+        "createdAt": "timestamp",
+        "updatedAt": "timestamp"
+      }
+    },
+    "patient_time_locks": {
+      "documentId": "{patientId}_{patientProfileId}_{YYYY-MM-DD}_{HH:MM}",
+      "accessControl": "Owner/Admin get; no list/delete; prevents same person booking 2 appointments at the same date & time across specialties.",
+      "fields": {
+        "ownerId": "string (FK -> users.uid)",
+        "patientId": "string",
+        "patientProfileId": "string",
+        "dateKey": "string (YYYY-MM-DD)",
+        "time": "string (HH:MM)",
+        "appointmentId": "string (FK -> appointments)",
+        "status": "string ('active' | 'released')",
+        "updatedAt": "timestamp"
+      }
+    },
+    "enterprise_bookings": {
+      "documentId": "{bookingId}",
+      "accessControl": "Owner/Admin read; Owner create; immutable parent document.",
+      "fields": {
+        "companyName": "string (1..200 chars)",
+        "taxCode": "string (1..50 chars)",
+        "address": "string (1..500 chars)",
+        "contactName": "string (1..120 chars)",
+        "contactPhone": "string (1..30 chars)",
+        "contactEmail": "string (0..254 chars)",
+        "note": "string (0..2000 chars)",
+        "ownerId": "string (FK -> users.uid)",
+        "employeeCount": "int (1..50)",
+        "createdAt": "timestamp"
+      },
+      "subcollections": {
+        "employees": {
+          "documentId": "{employeeId}",
+          "fields": {
+            "fullName": "string",
+            "phone": "string",
+            "employeeCode": "string",
+            "specialtyId": "string",
+            "specialty": "string",
+            "packageId": "string",
+            "packageName": "string",
+            "packagePrice": "int",
+            "discountAmount": "int",
+            "preferredDoctorId": "string",
+            "preferredDoctorName": "string",
+            "promotionId": "string",
+            "promotionCode": "string",
+            "dateKey": "string (YYYY-MM-DD)",
+            "date": "string (DD/MM/YYYY)",
+            "time": "string (HH:MM)",
+            "status": "string ('pending' | 'booked')",
+            "appointmentId": "string (when booked)",
+            "doctorName": "string (when booked)",
+            "queueNumber": "int (when booked)",
+            "appointmentStatus": "string (synced with appointments.status)"
+          }
+        }
+      }
+    },
+    "notifications": {
+      "documentId": "{notificationId}",
+      "accessControl": "Owner reads & marks as read; created atomically with appointment events.",
+      "fields": {
+        "userId": "string (FK -> users.uid)",
+        "appointmentId": "string (FK -> appointments)",
+        "type": "string ('booking_created' | 'appointment_status')",
+        "appointmentStatus": "string",
+        "title": "string",
+        "message": "string",
+        "isRead": "boolean",
+        "createdAt": "timestamp",
+        "readAt": "timestamp (optional, set when isRead=true)"
+      }
+    },
+    "visit_records": {
+      "documentId": "{recordId} (matches appointments/{appointmentId})",
+      "accessControl": "Patient/Assigned Doctor/Admin read; Assigned Doctor create & update.",
+      "fields": {
+        "appointmentId": "string (FK -> appointments)",
+        "patientId": "string",
+        "patientName": "string",
+        "patientProfileId": "string",
+        "patientRelationship": "string",
+        "doctorId": "string",
+        "doctorName": "string",
+        "specialtyId": "string",
+        "specialty": "string",
+        "dateKey": "string (YYYY-MM-DD)",
+        "date": "string (DD/MM/YYYY)",
+        "time": "string (HH:MM)",
+        "chiefComplaint": "string",
+        "symptoms": "string",
+        "diagnosis": "string (required, non-empty)",
+        "conclusion": "string (required, non-empty)",
+        "treatmentPlan": "string",
+        "prescription": "string",
+        "followUpDate": "string",
+        "createdAt": "timestamp",
+        "updatedAt": "timestamp"
+      }
+    }
+  }
+}

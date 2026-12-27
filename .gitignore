@@ -68,3 +68,6 @@ skills-lock.json
 /firestore.rules.release-backup.txt
 /firestore_rules_backup.txt
 /firestore_rules_before_hardening.txt
+
+# Local submission export bundle
+/nop_bai_google_drive/
